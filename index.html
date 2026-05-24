@@ -1,0 +1,269 @@
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+canvas.width = 900;
+canvas.height = 500;
+
+const TILE = 50;
+const GRAVITY = 0.7;
+
+let currentLevel = 0;
+
+/* ===================== RANDOM MAP ===================== */
+function generateMap(seedHard = 1){
+
+    const rows = 10;
+    const cols = 18;
+
+    let map = [];
+
+    for(let y=0;y<rows;y++){
+        let row = [];
+        for(let x=0;x<cols;x++){
+
+            let val = 0;
+
+            if(y === rows-1) val = 1; // zemin
+
+            if(Math.random() < 0.15 + seedHard*0.02) val = 1;
+
+            if(Math.random() < 0.06 + seedHard*0.01 && y > 2) val = 2; // lava
+
+            row.push(val);
+        }
+        map.push(row);
+    }
+
+    return map;
+}
+
+const levels = [];
+for(let i=0;i<15;i++){
+    levels.push(generateMap(i));
+}
+
+let map = levels[currentLevel];
+
+/* ===================== PLAYERS ===================== */
+function createPlayer(x,y,color){
+    return {
+        x,y,
+        w:30,h:30,
+        vx:0,vy:0,
+        onGround:false,
+        color,
+        anim:0
+    };
+}
+
+let p1 = createPlayer(50,0,"red");
+let p2 = createPlayer(120,0,"blue");
+
+/* ===================== MOVING PLATFORMS ===================== */
+let platforms = [];
+
+function generatePlatforms(){
+    platforms = [];
+    for(let i=0;i<3;i++){
+        platforms.push({
+            x:100+i*200,
+            y:250+Math.random()*100,
+            w:100,
+            h:15,
+            dir:1
+        });
+    }
+}
+
+/* ===================== INPUT ===================== */
+const keys = {};
+
+addEventListener("keydown",e=>{
+    keys[e.key]=true;
+});
+
+addEventListener("keyup",e=>{
+    keys[e.key]=false;
+});
+
+/* ===================== COLLISION ===================== */
+function solid(x,y){
+    const gx = Math.floor(x/TILE);
+    const gy = Math.floor(y/TILE);
+    return map[gy] && map[gy][gx] === 1;
+}
+
+function lava(x,y){
+    const gx = Math.floor(x/TILE);
+    const gy = Math.floor(y/TILE);
+    return map[gy] && map[gy][gx] === 2;
+}
+
+function collide(p,x,y){
+    return solid(x,y)||solid(x+p.w,y)||solid(x,y+p.h)||solid(x+p.w,y+p.h);
+}
+
+/* ===================== STICK SYSTEM ===================== */
+let stick = false;
+
+addEventListener("keydown",e=>{
+    if(e.key === "e"){
+        stick = !stick;
+    }
+});
+
+/* ===================== MOVE ===================== */
+function move(p,left,right,jump){
+
+    const speed = stick ? 2 : 4;
+
+    if(keys[left]) p.vx = -speed;
+    else if(keys[right]) p.vx = speed;
+    else p.vx *= 0.8;
+
+    if(keys[jump] && p.onGround){
+        p.vy = -12;
+        p.onGround = false;
+    }
+
+    p.vy += GRAVITY;
+
+    let nx = p.x + p.vx;
+
+    if(!collide(p,nx,p.y)) p.x = nx;
+    else p.vx = 0;
+
+    let ny = p.y + p.vy;
+
+    if(!collide(p,p.x,ny)){
+        p.y = ny;
+        p.onGround = false;
+    }else{
+        if(p.vy > 0) p.onGround = true;
+        p.vy = 0;
+    }
+
+    if(p.y > canvas.height){
+        reset();
+    }
+
+    if(lava(p.x,p.y+p.h)){
+        reset();
+    }
+
+    p.anim += Math.abs(p.vx) > 0 ? 0.2 : 0;
+}
+
+/* ===================== RESET ===================== */
+function reset(){
+    p1 = createPlayer(50,0,"red");
+    p2 = createPlayer(120,0,"blue");
+}
+
+/* ===================== PUSH ===================== */
+function push(a,b){
+    if(stick) return;
+
+    if(a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y){
+        a.x += (a.x < b.x ? -1 : 1);
+        b.x += (a.x < b.x ? 1 : -1);
+    }
+}
+
+/* ===================== PLATFORM MOVE ===================== */
+function updatePlatforms(){
+    for(let p of platforms){
+        p.x += p.dir * 2;
+
+        if(p.x < 50 || p.x > 700){
+            p.dir *= -1;
+        }
+    }
+}
+
+/* ===================== LEVEL ===================== */
+function next(){
+    currentLevel++;
+    if(currentLevel >= levels.length) currentLevel = 0;
+
+    map = levels[currentLevel];
+    generatePlatforms();
+    reset();
+}
+
+/* ===================== UPDATE ===================== */
+function update(){
+
+    move(p1,"a","d","w");
+    move(p2,"ArrowLeft","ArrowRight","ArrowUp");
+
+    push(p1,p2);
+
+    updatePlatforms();
+
+    if(Math.random() < 0.002) next();
+}
+
+/* ===================== DRAW ===================== */
+function draw(){
+
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    for(let y=0;y<map.length;y++){
+        for(let x=0;x<map[y].length;x++){
+
+            if(map[y][x]===1){
+                ctx.fillStyle="#6b3f1d";
+                ctx.fillRect(x*TILE,y*TILE,TILE,TILE);
+            }
+
+            if(map[y][x]===2){
+                ctx.fillStyle="orange";
+                ctx.fillRect(x*TILE,y*TILE,TILE,TILE);
+            }
+        }
+    }
+
+    /* platforms */
+    ctx.fillStyle="gray";
+    for(let p of platforms){
+        ctx.fillRect(p.x,p.y,p.w,p.h);
+    }
+
+    /* players */
+    drawPlayer(p1);
+    drawPlayer(p2);
+
+    ctx.fillStyle="black";
+    ctx.fillText("LEVEL "+(currentLevel+1),20,30);
+}
+
+/* ===================== ANIMATION ===================== */
+function drawPlayer(p){
+
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x,p.y,p.w,p.h);
+
+    let step = Math.sin(p.anim)*3;
+
+    ctx.fillStyle="white";
+    ctx.fillRect(p.x+5,p.y+8,5,5);
+    ctx.fillRect(p.x+20,p.y+8,5,5);
+
+    ctx.fillStyle="black";
+    ctx.fillRect(p.x+6+step,p.y+9,2,2);
+    ctx.fillRect(p.x+21+step,p.y+9,2,2);
+}
+
+/* ===================== LOOP ===================== */
+function loop(){
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+generatePlatforms();
+loop();
+
+</script>
